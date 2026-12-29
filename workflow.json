@@ -1,0 +1,721 @@
+{
+  "id": "expiryReminders1",
+  "name": "Expiry reminders",
+  "versionId": "8d0f3c52-6c0f-4f57-9f43-2d6f5f1a7b10",
+  "active": false,
+  "nodes": [
+    {
+      "id": "7bda3e56-3493-52a2-86c2-a3edb95a2f02",
+      "name": "Sunday to Thursday, 8:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 0-4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "005fee67-db11-5a51-ae95-a67aca7791da",
+      "name": "Every Sunday, 8:15",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 8 * * 0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "379836d4-7690-5c0a-bfc2-a57fbc18875a",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c75eb576-d048-5cf6-a600-a803e6223a42",
+              "name": "listFile",
+              "type": "string",
+              "value": "files/documents.xlsx"
+            },
+            {
+              "id": "302e32ec-e1bb-5bcf-8a6b-3af0771bed86",
+              "name": "logFile",
+              "type": "string",
+              "value": "files/sent_reminders.txt"
+            },
+            {
+              "id": "1eee4104-8e38-55d0-aba2-2e7c724a52d7",
+              "name": "remindDaysBefore",
+              "type": "string",
+              "value": "30, 7"
+            },
+            {
+              "id": "b49a5434-3cc0-552e-befa-5dc348ccf1d3",
+              "name": "managerEmail",
+              "type": "string",
+              "value": "manager@example.com"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1433405a-b140-5cd1-a5ae-9be296b2b165",
+      "name": "Read the list",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        440,
+        100
+      ],
+      "parameters": {
+        "fileSelector": "={{ $json.listFile }}",
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "fa7c9651-dee0-5456-afa2-21f1f510b183",
+      "name": "Get the rows",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "37a5ef66-cb01-5bdd-be89-8cfc5aff6a38",
+      "name": "Clean the rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Turns the rows of the Excel file into one simple shape, and says what is wrong with a row.\nconst isDate = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;\n\nreturn $input.all().map(({ json: row }, index) => {\n  let expires = row['Expiry date'] ?? '';\n  // Excel stores a date as the number of days since 30 December 1899.\n  if (typeof expires === 'number') expires = new Date(Math.round((expires - 25569) * 86400000)).toISOString().slice(0, 10);\n  expires = String(expires).trim().slice(0, 10);\n  // A line break inside a cell would break the log, which has one line for each reminder.\n  const text = (name) => String(row[name] ?? '').replace(/\\s+/g, ' ').trim();\n  const clean = { row: index + 2, document: text('Document'), owner: text('Owner'), email: text('Email'), language: text('Language') === 'en' ? 'en' : 'ar', expires };\n  clean.problem = !clean.document ? 'no document name' : !/^\\S+@\\S+\\.\\S+$/.test(clean.email) ? 'no valid email' : !isDate(expires) ? 'no valid date' : '';\n  return { json: clean };\n});\n"
+      }
+    },
+    {
+      "id": "4c88eef0-30f1-537c-86d6-ed10d81c6725",
+      "name": "Which schedule?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "daily",
+              "leftValue": "={{ $('Every Sunday, 8:15').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "208b5e38-5566-53cb-85f5-89a8325b94da",
+      "name": "Row is complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "complete",
+              "leftValue": "={{ $json.problem }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ac139550-740e-5389-86fd-8391af1e13a6",
+      "name": "Read the log",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        -160
+      ],
+      "parameters": {
+        "fileSelector": "={{ $('Settings').first().json.logFile }}",
+        "options": {}
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d0e57443-264b-5107-baae-38b8cf5a61f8",
+      "name": "Get the log text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        -160
+      ],
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "e085b885-be3e-5c76-93dd-b34e6dc9debb",
+      "name": "Pick today's reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "// Decides who gets a reminder today, and writes the message.\n// A document is reminded about once at each step: 30 days before, 7 days before, and after it expires.\nconst DAY = 86400000;\nconst today = $now.toFormat('yyyy-MM-dd');\nconst steps = String($('Settings').first().json.remindDaysBefore).split(',').map(Number).sort((a, b) => a - b);\nconst sent = new Set(String($input.first()?.json?.data ?? '').split('\\n').filter(Boolean));\n\nconst safe = (text) => String(text).replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n\nfunction arabicDays(n) {\n  if (n === 1) return 'يوم واحد';\n  if (n === 2) return 'يومين';\n  return n <= 10 ? `${n} أيام` : `${n} يومًا`;\n}\n\nfunction sentence(doc, days, language) {\n  if (language === 'en') {\n    const count = `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'}`;\n    if (days < 0) return `${doc} expired ${count} ago`;\n    return days === 0 ? `${doc} expires today` : `${doc} expires in ${count}`;\n  }\n  if (days < 0) return `انتهت صلاحية ${doc} قبل ${arabicDays(-days)}`;\n  return days === 0 ? `تنتهي صلاحية ${doc} اليوم` : `تنتهي صلاحية ${doc} بعد ${arabicDays(days)}`;\n}\n\nconst reminders = [];\nfor (const { json: row } of $('Row is complete?').all()) {\n  const days = Math.round((Date.parse(row.expires) - Date.parse(today)) / DAY);\n  // The smallest step that was reached. If the computer was off for a day, the reminder goes out the next day.\n  const step = days < 0 ? 'expired' : steps.find((s) => days <= s);\n  if (step === undefined) continue;\n  const key = [row.document, row.email, row.expires, step].join(' | ');\n  if (sent.has(key)) continue;\n\n  const english = row.language === 'en';\n  const subject = sentence(row.document, days, row.language);\n  const lines = english\n    ? [`Hello ${row.owner},`, `${subject}.`, `Expiry date: ${row.expires}`, 'Please renew it, then change the date in the list.']\n    : [`مرحبًا ${row.owner}،`, `${subject}.`, `تاريخ الانتهاء: ${row.expires}`, 'نرجو تجديد الوثيقة، ثم تعديل تاريخها في القائمة.'];\n  const html = `<div dir=\"${english ? 'ltr' : 'rtl'}\">${lines.map((l) => `<p>${safe(l)}</p>`).join('')}</div>`;\n  reminders.push({ json: { to: row.email, subject, html, key, days, document: row.document, owner: row.owner } });\n}\nreturn reminders;\n"
+      }
+    },
+    {
+      "id": "9b62851a-1294-54d0-b399-8a90c87b268d",
+      "name": "One at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2240,
+        -160
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "d4a38fc5-c673-5b1b-882d-9c285f280c31",
+      "name": "Email the owner",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2480,
+        -160
+      ],
+      "parameters": {
+        "fromEmail": "reminders@example.com",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "reminders-smtp",
+          "name": "Email server"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "392ac34b-a963-5397-b706-41878b60b094",
+      "name": "Note what was sent",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2720,
+        -160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "line",
+              "name": "line",
+              "type": "string",
+              "value": "={{ $('One at a time').item.json.key + '\\n' }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "55a2e57e-8623-5f9b-9af8-3df9f377f4ae",
+      "name": "Make a log line",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        2940,
+        -160
+      ],
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "line",
+        "options": {}
+      }
+    },
+    {
+      "id": "e5901402-11e9-5ec4-8d3c-7e0e42cabff5",
+      "name": "Save the log",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        3160,
+        -160
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Settings').first().json.logFile }}",
+        "options": {
+          "append": true
+        }
+      }
+    },
+    {
+      "id": "529c6fa5-f966-59c9-828e-e549f2e72541",
+      "name": "Write the report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// One email for the manager: everything that has expired or expires in the next 90 days, soonest first.\nconst DAY = 86400000;\nconst today = $now.toFormat('yyyy-MM-dd');\nconst safe = (text) => String(text).replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst rows = $input.all().map((item) => item.json);\nconst soon = rows\n  .filter((r) => !r.problem)\n  .map((r) => ({ ...r, days: Math.round((Date.parse(r.expires) - Date.parse(today)) / DAY) }))\n  .filter((r) => r.days <= 90)\n  .sort((a, b) => a.days - b.days);\nconst broken = rows.filter((r) => r.problem);\n\nconst line = (r) => `<tr><td>${safe(r.document)}</td><td>${safe(r.owner)}</td><td>${r.expires}</td><td>${r.days < 0 ? 'منتهية' : r.days}</td></tr>`;\nconst table = soon.length\n  ? `<table><tr><th>الوثيقة</th><th>المسؤول</th><th>تاريخ الانتهاء</th><th>الأيام المتبقية</th></tr>${soon.map(line).join('')}</table>`\n  : '<p>لا توجد وثائق تنتهي خلال 90 يومًا.</p>';\nconst fix = broken.length ? `<p>صفوف تحتاج إلى تصحيح في القائمة: ${broken.map((r) => r.row).join('، ')}</p>` : '';\nreturn [{ json: { subject: `تقرير الأسبوع: الوثائق التي تنتهي قريبًا (${soon.length})`, html: `<div dir=\"rtl\">${table}${fix}</div>`, count: soon.length } }];\n"
+      }
+    },
+    {
+      "id": "a9d01caf-ee55-5bcb-ba6b-7d36028b4318",
+      "name": "Email the manager",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1800,
+        400
+      ],
+      "parameters": {
+        "fromEmail": "reminders@example.com",
+        "toEmail": "={{ $('Settings').first().json.managerEmail }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "reminders-smtp",
+          "name": "Email server"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "f0e971f8-84d4-5ca9-b860-01ad4af133a7",
+      "name": "Something failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        400
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d17bc268-e06d-5c1a-8339-19e1a98c7543",
+      "name": "Tell IT",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2940,
+        220
+      ],
+      "parameters": {
+        "fromEmail": "reminders@example.com",
+        "toEmail": "it@example.com",
+        "subject": "Expiry reminders need a look",
+        "emailFormat": "html",
+        "html": "={{ $json.execution?.lastNodeExecuted === 'Get the rows' ? 'The list could not be read, so no reminders were sent. Please check that the Excel file is in its place.' : $json.execution ? 'The workflow stopped at: ' + $json.execution.lastNodeExecuted + '. ' + $json.execution.error.message : $json.problem ? 'Row ' + $json.row + ' of the list has ' + $json.problem + '. No reminder was sent for it.' : 'This reminder was not delivered: ' + $json.subject + ' (' + $json.to + '). It will be tried again on the next work day.' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "reminders-smtp",
+          "name": "Email server"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "e181f750-baff-5344-9bef-432517b2a929",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -90
+      ],
+      "parameters": {
+        "content": "## 1. Read the list on time",
+        "width": 1080,
+        "height": 440,
+        "color": 7
+      }
+    },
+    {
+      "id": "781dbecc-1316-53e4-9960-22255ed632b2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        -270
+      ],
+      "parameters": {
+        "content": "## 2. Every work morning: remind the owners",
+        "width": 1780,
+        "height": 340,
+        "color": 4
+      }
+    },
+    {
+      "id": "87096356-3c43-5b81-86d6-1d915d4463d8",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        290
+      ],
+      "parameters": {
+        "content": "## 3. Every Sunday: report",
+        "width": 440,
+        "height": 270,
+        "color": 5
+      }
+    },
+    {
+      "id": "877ab3ad-59f8-5639-9141-ea838a2e2a0f",
+      "name": "Note 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        120
+      ],
+      "parameters": {
+        "content": "## 4. If something goes wrong: tell IT",
+        "width": 900,
+        "height": 440,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "Sunday to Thursday, 8:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Sunday, 8:15": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read the list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the list": {
+      "main": [
+        [
+          {
+            "node": "Get the rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the rows": {
+      "main": [
+        [
+          {
+            "node": "Clean the rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean the rows": {
+      "main": [
+        [
+          {
+            "node": "Which schedule?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which schedule?": {
+      "main": [
+        [
+          {
+            "node": "Row is complete?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write the report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row is complete?": {
+      "main": [
+        [
+          {
+            "node": "Read the log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell IT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the log": {
+      "main": [
+        [
+          {
+            "node": "Get the log text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the log text": {
+      "main": [
+        [
+          {
+            "node": "Pick today's reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick today's reminders": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email the owner": {
+      "main": [
+        [
+          {
+            "node": "Note what was sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell IT",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note what was sent": {
+      "main": [
+        [
+          {
+            "node": "Make a log line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make a log line": {
+      "main": [
+        [
+          {
+            "node": "Save the log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save the log": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One at a time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Email the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the report": {
+      "main": [
+        [
+          {
+            "node": "Email the manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Something failed": {
+      "main": [
+        [
+          {
+            "node": "Tell IT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Riyadh",
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}
